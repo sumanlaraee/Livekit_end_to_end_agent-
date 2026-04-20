@@ -1,0 +1,169 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+/* ── Light mode (default) ─────────────────────────────────────────────────── */
+:root {
+  --background:               #f6f6fa;
+  --foreground:               #0d0d18;
+  --card:                     #ffffff;
+  --card-foreground:          #0d0d18;
+  --popover:                  #ffffff;
+  --popover-foreground:       #0d0d18;
+  --primary:                  #7c3aed;
+  --primary-foreground:       #ffffff;
+  --secondary:                #ededf5;
+  --secondary-foreground:     #3d3d55;
+  --muted:                    #ededf5;
+  --muted-foreground:         #787890;
+  --accent:                   #ede9fe;
+  --accent-foreground:        #5b21b6;
+  --destructive:              #dc2626;
+  --destructive-foreground:   #ffffff;
+  --border:                   #e0e0ec;
+  --input:                    #ededf5;
+  --ring:                     #7c3aed;
+  --radius:                   0.75rem;
+  /* surfaces */
+  --surface-1:                #ffffff;
+  --surface-2:                #f6f6fa;
+  --surface-3:                #ededf5;
+  --sidebar-bg:               #ffffff;
+  --sidebar-border:           #e0e0ec;
+  /* violet brand */
+  --violet:                   #7c3aed;
+  --violet-light:             #a855f7;
+  --violet-muted:             #ede9fe;
+}
+
+/* ── Dark mode ────────────────────────────────────────────────────────────── */
+.dark {
+  --background:               #0a0a0f;
+  --foreground:               #f0f0f8;
+  --card:                     #111118;
+  --card-foreground:          #f0f0f8;
+  --popover:                  #111118;
+  --popover-foreground:       #f0f0f8;
+  --primary:                  #7c3aed;
+  --primary-foreground:       #ffffff;
+  --secondary:                #1a1a28;
+  --secondary-foreground:     #c4c4d4;
+  --muted:                    #1a1a28;
+  --muted-foreground:         #6b6b8a;
+  --accent:                   #2a1a4e;
+  --accent-foreground:        #c4b5fd;
+  --destructive:              #dc2626;
+  --destructive-foreground:   #ffffff;
+  --border:                   #1e1e30;
+  --input:                    #1e1e30;
+  --ring:                     #7c3aed;
+  /* surfaces */
+  --surface-1:                #111118;
+  --surface-2:                #0d0d15;
+  --surface-3:                #1a1a28;
+  --sidebar-bg:               #0d0d15;
+  --sidebar-border:           #1a1a28;
+  /* violet brand (same in both modes) */
+  --violet:                   #7c3aed;
+  --violet-light:             #a855f7;
+  --violet-muted:             #2a1a4e;
+}
+
+/* ── Wire into Tailwind ───────────────────────────────────────────────────── */
+@theme inline {
+  --font-sans:                    var(--font-inter), 'Inter', sans-serif;
+  --font-mono:                    'Geist Mono', monospace;
+
+  --color-background:             var(--background);
+  --color-foreground:             var(--foreground);
+  --color-card:                   var(--card);
+  --color-card-foreground:        var(--card-foreground);
+  --color-popover:                var(--popover);
+  --color-popover-foreground:     var(--popover-foreground);
+  --color-primary:                var(--primary);
+  --color-primary-foreground:     var(--primary-foreground);
+  --color-secondary:              var(--secondary);
+  --color-secondary-foreground:   var(--secondary-foreground);
+  --color-muted:                  var(--muted);
+  --color-muted-foreground:       var(--muted-foreground);
+  --color-accent:                 var(--accent);
+  --color-accent-foreground:      var(--accent-foreground);
+  --color-destructive:            var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border:                 var(--border);
+  --color-input:                  var(--input);
+  --color-ring:                   var(--ring);
+
+  --color-surface-1:              var(--surface-1);
+  --color-surface-2:              var(--surface-2);
+  --color-surface-3:              var(--surface-3);
+  --color-sidebar-bg:             var(--sidebar-bg);
+  --color-sidebar-border:         var(--sidebar-border);
+  --color-violet:                 var(--violet);
+  --color-violet-light:           var(--violet-light);
+  --color-violet-muted:           var(--violet-muted);
+
+  --radius-sm:  calc(var(--radius) - 4px);
+  --radius-md:  calc(var(--radius) - 2px);
+  --radius-lg:  var(--radius);
+  --radius-xl:  calc(var(--radius) + 4px);
+}
+
+/* ── Base ─────────────────────────────────────────────────────────────────── */
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    transition-property: background-color, border-color, color, box-shadow;
+    transition-timing-function: ease;
+    transition-duration: 150ms;
+  }
+  html { scroll-behavior: smooth; }
+  body { @apply bg-background text-foreground font-sans antialiased; }
+}
+
+/* ── Glow borders ─────────────────────────────────────────────────────────── */
+.glow-border {
+  border: 1px solid rgba(124,58,237,0.25);
+  box-shadow: 0 0 20px rgba(124,58,237,0.06);
+}
+.glow-border-strong {
+  border: 1px solid rgba(124,58,237,0.45);
+  box-shadow: 0 0 30px rgba(124,58,237,0.18);
+}
+.text-glow { text-shadow: 0 0 20px rgba(124,58,237,0.55); }
+
+/* ── Animations ───────────────────────────────────────────────────────────── */
+@keyframes fadeInUp {
+  from { opacity: 0; transform: translateY(24px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.animate-fade-in-up { animation: fadeInUp 0.6s ease forwards; }
+
+@keyframes ringPulse {
+  0%,100% { box-shadow: 0 0 0 0 rgba(124,58,237,.7),0 0 0 4px rgba(124,58,237,.3); transform: scale(1); }
+  50%      { box-shadow: 0 0 0 8px rgba(124,58,237,.2),0 0 0 16px rgba(124,58,237,.05); transform: scale(1.02); }
+}
+.ring-pulse { animation: ringPulse 2s ease-in-out infinite; }
+
+@keyframes orbFloat {
+  0%,100% { transform: translateY(0) scale(1); opacity: .15; }
+  33%     { transform: translateY(-20px) scale(1.05); opacity: .2; }
+  66%     { transform: translateY(10px) scale(.97); opacity: .12; }
+}
+.orb-float       { animation: orbFloat 8s  ease-in-out infinite; }
+.orb-float-delay { animation: orbFloat 10s ease-in-out infinite 2s; }
+.orb-float-slow  { animation: orbFloat 14s ease-in-out infinite 5s; }
+
+@keyframes wave {
+  0%,100% { height: 4px; }
+  50%     { height: 16px; }
+}
+.wave-bar              { animation: wave 0.8s ease-in-out infinite; }
+.wave-bar:nth-child(2) { animation-delay: 0.1s; }
+.wave-bar:nth-child(3) { animation-delay: 0.2s; }
+.wave-bar:nth-child(4) { animation-delay: 0.3s; }
+.wave-bar:nth-child(5) { animation-delay: 0.15s; }
+
+/* ── Switch accent ────────────────────────────────────────────────────────── */
+[data-state="checked"] { background-color: #7c3aed !important; }
