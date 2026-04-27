@@ -1,7 +1,9 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
+import { getAllAgents, deleteAgent } from "@/lib/api/agents"
+import { toast } from "sonner"
 import {
   Bot,
   Plus,
@@ -156,14 +158,50 @@ function EmptyState({ onNew }: { onNew: () => void }) {
 export default function AgentsPage() {
   const router = useRouter()
   const [search, setSearch] = useState("")
-  const [agents, setAgents] = useState<Agent[]>(DEMO_AGENTS)
+  const [agents, setAgents] = useState<Agent[]>([])
   const [showTemplatePicker, setShowTemplatePicker] = useState(false)
+  const [isLoading, setIsLoading] = useState(true)
+
+  const fetchAgents = async () => {
+    setIsLoading(true)
+    try {
+      const data = await getAllAgents()
+      const mapped: Agent[] = data.map((a: any) => ({
+        id: a.id,
+        name: a.name || "Untitled Agent",
+        type: "Inbound",
+        active: true,
+        lastCalled: "Never",
+        totalCalls: 0,
+        initial: (a.name || "U").charAt(0).toUpperCase(),
+        color: "#7c3aed"
+      }))
+      setAgents(mapped)
+    } catch (err) {
+      toast.error("Failed to load agents")
+      setAgents(DEMO_AGENTS) // fallback to demo
+    } finally {
+      setIsLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    fetchAgents()
+  }, [])
 
   const filtered = agents.filter((a) =>
     a.name.toLowerCase().includes(search.toLowerCase()) || a.id.includes(search)
   )
 
-  const handleDelete = (id: string) => setAgents((prev) => prev.filter((a) => a.id !== id))
+  const handleDelete = async (id: string) => {
+    try {
+      await deleteAgent(id)
+      setAgents((prev) => prev.filter((a) => a.id !== id))
+      toast.success("Agent deleted successfully")
+    } catch (err) {
+      toast.error("Failed to delete agent")
+    }
+  }
   const handleDuplicate = (id: string) => {
     const agent = agents.find((a) => a.id === id)
     if (!agent) return
@@ -211,7 +249,11 @@ export default function AgentsPage() {
 
         {/* Content */}
         <div className="flex-1 px-8 py-6 overflow-y-auto">
-          {filtered.length === 0 && search === "" ? (
+          {isLoading ? (
+            <div className="flex items-center justify-center py-24">
+              <div className="w-8 h-8 border-2 border-violet/30 border-t-violet rounded-full animate-spin" />
+            </div>
+          ) : filtered.length === 0 && search === "" ? (
             <EmptyState onNew={handleNew} />
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-24 gap-3">

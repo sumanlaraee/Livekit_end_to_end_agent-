@@ -1,67 +1,120 @@
-# Arcian AI 🚀
+# Arcian AI
 
-A professional platform for building and managing AI voice and chat agents. Built with a modular architecture featuring a Next.js frontend and a FastAPI backend.
+A professional platform for building and managing AI voice agents. Configure your agent's identity, voice, language model, speech-to-text, and call flow — then deploy it to a phone number in minutes.
+
+---
 
 ## 📁 Project Structure
 
-The project is organized into two main modules:
+```
+arcian-ai/
+├── frontend/          # Next.js 15 App Router — dashboard & agent builder
+└── backend/           # Fastify (Node.js) — agent API, DB, LiveKit tokens
+```
 
-- **[`/frontend`](./frontend)**: Next.js application (App Router) for the dashboard, landing page, and agent builder.
-- **[`/backend`](./backend)**: FastAPI service for agent orchestration, database management, and LiveKit token generation.
+---
 
 ## 🛠️ Tech Stack
 
 ### Frontend
-- **Framework**: Next.js 15+ (App Router)
-- **Styling**: Tailwind CSS + Framer Motion
-- **UI Components**: Radix UI + Lucide React
-- **Voice/Video**: LiveKit SDK
+| Layer | Technology |
+|---|---|
+| Framework | Next.js 15 (App Router) |
+| Language | TypeScript |
+| Styling | Tailwind CSS |
+| Animations | Framer Motion |
+| UI Primitives | Radix UI + Lucide React |
+| Voice / Video | LiveKit SDK |
 
 ### Backend
-- **Framework**: FastAPI (Python)
-- **Database**: PostgreSQL (via `asyncpg`)
-- **Voice SDK**: `livekit-api`
-- **Validation**: Pydantic v2
+| Layer | Technology |
+|---|---|
+| Framework | Fastify (Node.js) |
+| Database | PostgreSQL (`pg`) |
+| Validation | JSON Schema (Fastify) |
+| Voice SDK | `livekit-server-sdk` |
+| Concurrency | Node.js `cluster` (one worker per CPU) |
 
 ---
 
 ## 🚀 Getting Started
 
-### 1. Prerequisites
-- Node.js 18+ and `pnpm` (recommended)
-- Python 3.10+
+### Prerequisites
+- Node.js 18+
+- `pnpm`
 - PostgreSQL database
 
-### 2. Backend Setup
+### 1. Backend
+
 ```bash
 cd backend
-# Create and activate virtual environment
-python -m venv venv
-.\venv\Scripts\activate  # Windows
-source venv/bin/activate  # macOS/Linux
-
-# Install dependencies
-pip install fastapi uvicorn asyncpg python-dotenv livekit-api
-
-# Configure environment
-# Create a .env file based on the keys in the backend directory
-uvicorn app.main:app --reload
+pnpm install
+# Configure backend/.env (see below)
+pnpm dev        # runs on http://localhost:8000
 ```
 
-### 3. Frontend Setup
+### 2. Frontend
+
 ```bash
 cd frontend
-npm install
-npm run dev
+pnpm install
+# Configure frontend/.env.local (see below)
+pnpm dev        # runs on http://localhost:3000
 ```
 
-## 📡 API Endpoints
+---
 
-- **Health Check**: `GET /health`
-- **Agent API (v1)**: `GET /api/v1/agents`, `POST /api/v1/agents`
-- **LiveKit API (v1)**: `POST /api/v1/livekit/token`
+## ⚙️ Environment Variables
+
+### `backend/.env`
+```env
+DATABASE_URL=postgres://user:password@localhost:5432/arcian
+PORT=8000
+CORS_ORIGIN=http://localhost:3000
+LIVEKIT_API_KEY=your_livekit_key
+LIVEKIT_API_SECRET=your_livekit_secret
+LIVEKIT_URL=wss://your-livekit-url
+```
+
+### `frontend/.env.local`
+```env
+NEXT_PUBLIC_API_URL=http://localhost:8000
+```
+
+---
+
+## 📡 API Reference
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `GET` | `/health` | Health check |
+| `GET` | `/api/v1/agents` | List all agents |
+| `POST` | `/api/v1/agents` | Create a new agent |
+| `GET` | `/api/v1/agents/:id` | Fetch agent by ID |
+| `PUT` | `/api/v1/agents/:id` | Update agent |
+| `DELETE` | `/api/v1/agents/:id` | Delete agent |
+| `POST` | `/api/v1/livekit/token` | Generate a LiveKit room token |
+
+---
+
+## 🤖 Agent Builder
+
+The agent builder (`/dashboard/agents/new`) allows you to configure:
+
+- **Identity** — Agent name, system prompt (with guided tab editor)
+- **LLM** — Claude 3.5 Sonnet, GPT-4o, and more
+- **Voice** — ElevenLabs, PlayHT, Arcian Native voices
+- **Language** — English (US/UK), Spanish, French, German
+- **STT Model** — Deepgram Nova-3, OpenAI Whisper, AssemblyAI, and more
+- **Welcome Message** — Who speaks first (Agent / Human), message type (AI-generated or fixed text), wait duration
+- **Voice Testing** — Real-time WebRTC room connection with custom visualizer to test agent responses instantly.
+- **Call Flow** — Step-by-step instructions compiled into the system prompt
+- **Functions** — Webhooks, CRM updates, SMS, email, call transfer (3-step wizard)
+
+All settings — including the Welcome Message direction, text, and wait duration — are persisted to PostgreSQL and fully restored on page refresh.
 
 ---
 
 ## 📄 License
-Copyright © 2026 Arcian AI.
+
+Copyright © 2026 Arcian AI. All rights reserved.

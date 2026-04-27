@@ -35,6 +35,7 @@ interface SystemPromptEditorProps {
   onWelcomeHumanAITextChange: (t: string) => void
   welcomeHumanSetText: string
   onWelcomeHumanSetTextChange: (t: string) => void
+  onUiStateChange?: (state: TemplateTabData) => void
 }
 
 // ---- Constants --------------------------------------------------------------
@@ -135,6 +136,7 @@ export function SystemPromptEditor({
   onWelcomeHumanAITextChange,
   welcomeHumanSetText,
   onWelcomeHumanSetTextChange,
+  onUiStateChange,
 }: SystemPromptEditorProps) {
   // Blank agent → AI Builder tab, Template → Role tab
   const [activeTab, setActiveTab] = useState<TabId>(templateSlug === "blank" ? "builder" : "role")
@@ -240,6 +242,32 @@ export function SystemPromptEditor({
     welcomeDirection,
     welcomeAgentText,
     welcomeHumanSetText,
+  ])
+
+  // Sync UI State (Tabs data) back to parent for saving in the database configuration JSON
+  useEffect(() => {
+    if (onUiStateChange) {
+      onUiStateChange({
+        role: roleDescription,
+        company: companyName,
+        industry,
+        primaryGoal,
+        personalityText,
+        communicationStyle,
+        conversationText,
+        callFlowText,
+      })
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    roleDescription,
+    companyName,
+    industry,
+    primaryGoal,
+    personalityText,
+    communicationStyle,
+    conversationText,
+    callFlowText,
   ])
 
   // Helpers

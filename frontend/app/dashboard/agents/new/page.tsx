@@ -2,8 +2,10 @@
 
 // Agent editor page with Assign Number modal
 import { useState, useEffect, Suspense, useRef } from "react"
-import { useRouter, useSearchParams } from "next/navigation"
+import { useRouter, useSearchParams, useParams } from "next/navigation"
 import Link from "next/link"
+import { toast } from "sonner"
+import { createAgent, updateAgent, getAgentById } from "@/lib/api/agents"
 import {
   ArrowLeft,
   MoreHorizontal,
@@ -52,6 +54,7 @@ import { cn } from "@/lib/utils"
 import { Switch } from "@/components/ui/switch"
 import dynamic from "next/dynamic"
 import { TEMPLATES, type Template, type TemplateTabData } from "@/components/dashboard/template-picker-modal"
+import { LiveCallOverlay } from "@/components/dashboard/live-call-overlay"
 
 // Dynamically import SystemPromptEditor to avoid module resolution caching issues
 const SystemPromptEditor = dynamic(
@@ -59,94 +62,79 @@ const SystemPromptEditor = dynamic(
   { loading: () => <div className="p-8 text-center text-muted-foreground">Loading prompt editor...</div> }
 )
 
-// LLM options
+// LLM options — OpenRouter + Groq (matches worker _build_llm)
 const LLM_OPTIONS = [
-  { id: "claude-3.5-sonnet", name: "Claude 3.5 Sonnet", provider: "Anthropic" },
-  { id: "gpt-4o", name: "GPT-4o", provider: "OpenAI" },
-  { id: "gpt-4o-mini", name: "GPT-4o Mini", provider: "OpenAI" },
-  { id: "claude-3-haiku", name: "Claude 3 Haiku", provider: "Anthropic" },
+  { id: "openai/gpt-4o",                    name: "GPT-4o",             provider: "OpenRouter" },
+  { id: "openai/gpt-4o-mini",               name: "GPT-4o Mini",        provider: "OpenRouter" },
+  { id: "google/gemini-2.5-flash",          name: "Gemini 2.5 Flash",   provider: "OpenRouter" },
+  { id: "anthropic/claude-sonnet-4",        name: "Claude Sonnet 4",    provider: "OpenRouter" },
+  { id: "meta-llama/llama-4-maverick",      name: "Llama 4 Maverick",   provider: "OpenRouter" },
+  { id: "llama-3.3-70b-versatile",          name: "Llama 3.3 70B",      provider: "Groq" },
+  { id: "qwen/qwen3-32b",                   name: "Qwen3 32B",          provider: "Groq" },
+  { id: "llama-3.1-8b-instant",             name: "Llama 3.1 8B",       provider: "Groq" },
 ]
 
-// STT (Speech-to-Text) options with language support
+// STT (Speech-to-Text) options — Deepgram + Local (matches worker _build_stt)
 const STT_OPTIONS = [
   {
-    id: "deepgram-nova-3", name: "Nova-3", provider: "Deepgram",
+    id: "nova-3", name: "Nova-3", provider: "Deepgram",
     badge: "Recommended", latency: "~100ms", accuracy: "High",
     languages: ["English", "Spanish", "French", "German", "Portuguese", "Italian", "Dutch", "Japanese", "Chinese", "Korean", "Arabic", "Hindi", "Russian", "Polish", "Turkish"],
   },
   {
-    id: "deepgram-nova-2", name: "Nova-2", provider: "Deepgram",
+    id: "nova-3-medical", name: "Nova-3 Medical", provider: "Deepgram",
+    badge: "Medical", latency: "~100ms", accuracy: "Very High",
+    languages: ["English"],
+  },
+  {
+    id: "nova-2", name: "Nova-2", provider: "Deepgram",
     badge: null, latency: "~110ms", accuracy: "High",
     languages: ["English", "Spanish", "French", "German", "Portuguese", "Italian", "Dutch", "Japanese", "Chinese", "Korean"],
   },
   {
-    id: "openai-whisper", name: "Whisper", provider: "OpenAI",
-    badge: null, latency: "~300ms", accuracy: "Very High",
+    id: "whisper-large-v3", name: "Whisper Large v3", provider: "Local",
+    badge: "Self-hosted", latency: "~250ms", accuracy: "Very High",
     languages: ["English", "Spanish", "French", "German", "Portuguese", "Italian", "Dutch", "Japanese", "Chinese", "Korean", "Arabic", "Hindi", "Russian", "Polish", "Turkish", "Swedish", "Norwegian", "Danish", "Finnish", "Greek"],
   },
-  {
-    id: "assemblyai", name: "AssemblyAI", provider: "AssemblyAI",
-    badge: null, latency: "~200ms", accuracy: "High",
-    languages: ["English", "Spanish", "French", "German", "Portuguese", "Italian", "Dutch", "Japanese", "Chinese"],
-  },
-  {
-    id: "google-stt", name: "Google STT", provider: "Google",
-    badge: null, latency: "~150ms", accuracy: "High",
-    languages: ["English", "Spanish", "French", "German", "Portuguese", "Italian", "Dutch", "Japanese", "Chinese", "Korean", "Arabic", "Hindi", "Russian", "Polish", "Turkish", "Swedish", "Norwegian", "Danish"],
-  },
-  {
-    id: "azure-stt", name: "Azure STT", provider: "Microsoft",
-    badge: null, latency: "~160ms", accuracy: "High",
-    languages: ["English", "Spanish", "French", "German", "Portuguese", "Italian", "Dutch", "Japanese", "Chinese", "Korean", "Arabic", "Hindi", "Russian"],
-  },
 ]
 
-// Voice options
+// Voice options (Cartesia — used for handleSave voice_id fallback)
 const VOICE_OPTIONS = [
-  { id: "aria", name: "Aria", accent: "American", gender: "Female" },
-  { id: "roger", name: "Roger", accent: "American", gender: "Male" },
-  { id: "sarah", name: "Sarah", accent: "British", gender: "Female" },
-  { id: "james", name: "James", accent: "British", gender: "Male" },
+  { id: "694f9389-aac1-45b6-b726-9d9369183238", name: "Sarah",  accent: "American", gender: "Female" },
+  { id: "42b39f37-515f-4eee-8546-73e841679c1d", name: "James",  accent: "American", gender: "Male" },
+  { id: "f786b574-daa5-4673-aa0c-cbe3e8534c02", name: "Katie",  accent: "American", gender: "Female" },
+  { id: "5ee9feff-1265-424a-9d7f-8e4d431a12c7", name: "Ronald", accent: "American", gender: "Male" },
 ]
 
-// Voice models
+// Voice models (TTS engine) — Cartesia Sonic
 const VOICE_MODELS = [
-  { id: "elevenlabs-turbo", name: "ElevenLabs Turbo v2", latency: "~100ms", recommended: true },
-  { id: "elevenlabs-multi", name: "ElevenLabs Multilingual v2", latency: "~150ms", recommended: false },
-  { id: "playht-turbo", name: "PlayHT 2.0 Turbo", latency: "~80ms", recommended: false },
-  { id: "arcian-native", name: "Arcian Native", latency: "~200ms", recommended: false },
+  { id: "sonic-2", name: "Sonic 2 (Latest)",   latency: "~80ms",  recommended: true },
+  { id: "sonic-english", name: "Sonic English", latency: "~90ms",  recommended: false },
+  { id: "sonic-multilingual", name: "Sonic Multilingual", latency: "~120ms", recommended: false },
 ]
 
-// Arcian voices
-const ARCIAN_VOICES = [
-  { id: "arcian-nova", name: "Nova", gender: "F", age: "Young", type: "Arcian", accent: "American" },
-  { id: "arcian-echo", name: "Echo", gender: "M", age: "Young", type: "Arcian", accent: "American" },
-  { id: "arcian-sage", name: "Sage", gender: "F", age: "Middle Aged", type: "Arcian", accent: "British" },
-  { id: "arcian-atlas", name: "Atlas", gender: "M", age: "Middle Aged", type: "Arcian", accent: "British" },
-  { id: "arcian-luna", name: "Luna", gender: "F", age: "Young", type: "Arcian", accent: "Australian" },
-  { id: "arcian-orion", name: "Orion", gender: "M", age: "Senior", type: "Arcian", accent: "Irish" },
+// Cartesia voices — all free/featured (real voice IDs from Cartesia API)
+const CARTESIA_VOICES = [
+  { id: "694f9389-aac1-45b6-b726-9d9369183238", name: "Sarah",      gender: "F", age: "Young",       type: "Cartesia", accent: "American",  desc: "Mindful Woman" },
+  { id: "e07c00bc-4134-4eae-9ea4-1a55fb45746b", name: "Brooke",     gender: "F", age: "Young",       type: "Cartesia", accent: "American",  desc: "Big Sister" },
+  { id: "f786b574-daa5-4673-aa0c-cbe3e8534c02", name: "Katie",      gender: "F", age: "Young",       type: "Cartesia", accent: "American",  desc: "Friendly Fixer" },
+  { id: "9626c31c-bec5-4cca-baa8-f8ba9e84c8bc", name: "Jacqueline", gender: "F", age: "Middle Aged", type: "Cartesia", accent: "American",  desc: "Reassuring Agent" },
+  { id: "6ccbfb76-1fc6-48f7-b71d-91ac6298247b", name: "Tessa",      gender: "F", age: "Young",       type: "Cartesia", accent: "American",  desc: "Kind Companion" },
+  { id: "f4c1a0b2-669d-403f-b440-4b34b34856aa", name: "Nora",       gender: "F", age: "Middle Aged", type: "Cartesia", accent: "American",  desc: "Calm Companion" },
+  { id: "dda51133-5d43-4a3b-84e6-e68c13f60cba", name: "Lily",       gender: "F", age: "Young",       type: "Cartesia", accent: "American",  desc: "Casual Pal" },
+  { id: "bf0a246a-8642-498a-9950-80c35e9276b5", name: "Sophie",     gender: "F", age: "Young",       type: "Cartesia", accent: "British",   desc: "Teacher" },
+  { id: "5ee9feff-1265-424a-9d7f-8e4d431a12c7", name: "Ronald",     gender: "M", age: "Middle Aged", type: "Cartesia", accent: "American",  desc: "Thinker" },
+  { id: "0b32066b-2bcc-44b9-89ab-0223a09d1606", name: "Carson",     gender: "M", age: "Young",       type: "Cartesia", accent: "American",  desc: "Friendly Support" },
+  { id: "41468051-3a85-4b68-92ad-64add250d369", name: "Cory",       gender: "M", age: "Young",       type: "Cartesia", accent: "American",  desc: "Relaxed Voice" },
+  { id: "41f3c367-e0a8-4a85-89e0-c27bae9c9b6d", name: "Liam",       gender: "M", age: "Young",       type: "Cartesia", accent: "American",  desc: "Guy Next Door" },
+  { id: "42b39f37-515f-4eee-8546-73e841679c1d", name: "James",      gender: "M", age: "Middle Aged", type: "Cartesia", accent: "American",  desc: "Navigator" },
 ]
 
-// ElevenLabs voices
-const ELEVENLABS_VOICES = [
-  { id: "el-aria", name: "Aria", gender: "F", age: "Young", type: "ElevenLabs", accent: "American" },
-  { id: "el-bella", name: "Bella", gender: "F", age: "Young", type: "ElevenLabs", accent: "American" },
-  { id: "el-callum", name: "Callum", gender: "M", age: "Middle Aged", type: "ElevenLabs", accent: "British" },
-  { id: "el-charlie", name: "Charlie", gender: "M", age: "Young", type: "ElevenLabs", accent: "American" },
-  { id: "el-dorothy", name: "Dorothy", gender: "F", age: "Middle Aged", type: "ElevenLabs", accent: "American" },
-  { id: "el-george", name: "George", gender: "M", age: "Senior", type: "ElevenLabs", accent: "British" },
-  { id: "el-jessica", name: "Jessica", gender: "F", age: "Young", type: "ElevenLabs", accent: "American" },
-  { id: "el-liam", name: "Liam", gender: "M", age: "Young", type: "ElevenLabs", accent: "Irish" },
-]
-
-// PlayHT voices
-const PLAYHT_VOICES = [
-  { id: "playht-alice", name: "Alice", gender: "F", age: "Young", type: "PlayHT", accent: "American" },
-  { id: "playht-frank", name: "Frank", gender: "M", age: "Middle Aged", type: "PlayHT", accent: "American" },
-  { id: "playht-jennifer", name: "Jennifer", gender: "F", age: "Middle Aged", type: "PlayHT", accent: "American" },
-  { id: "playht-michael", name: "Michael", gender: "M", age: "Young", type: "PlayHT", accent: "American" },
-  { id: "playht-nina", name: "Nina", gender: "F", age: "Young", type: "PlayHT", accent: "Spanish" },
-  { id: "playht-ryan", name: "Ryan", gender: "M", age: "Senior", type: "PlayHT", accent: "American" },
+// Local Piper voices (self-hosted)
+const LOCAL_VOICES = [
+  { id: "en_US-amy-medium",     name: "Amy",    gender: "F", age: "Young",       type: "Local", accent: "American",  desc: "Piper Default" },
+  { id: "en_US-ryan-medium",    name: "Ryan",   gender: "M", age: "Young",       type: "Local", accent: "American",  desc: "Piper Male" },
+  { id: "en_GB-alba-medium",    name: "Alba",   gender: "F", age: "Young",       type: "Local", accent: "British",   desc: "Piper British" },
 ]
 
 // Language options
@@ -2484,9 +2472,8 @@ function KnowledgeBasePanel({ open, onClose }: { open: boolean; onClose: () => v
 type VoiceEntry = { id: string; name: string; gender: string; age: string; type: string }
 
 const PROVIDERS = [
-  { id: "arcian",      label: "Arcian",      voices: ARCIAN_VOICES      },
-  { id: "elevenlabs",  label: "ElevenLabs",  voices: ELEVENLABS_VOICES  },
-  { id: "playht",      label: "PlayHT",      voices: PLAYHT_VOICES      },
+  { id: "cartesia",  label: "Cartesia",       voices: CARTESIA_VOICES },
+  { id: "local",     label: "Local (Piper)",   voices: LOCAL_VOICES    },
 ]
 
 function VoicePickerDropdown({ open, onClose, selectedVoice, onSelectVoice }: {
@@ -2496,7 +2483,7 @@ function VoicePickerDropdown({ open, onClose, selectedVoice, onSelectVoice }: {
   onSelectVoice: (voice: typeof VOICE_OPTIONS[0]) => void
 }) {
   const [voiceSlot, setVoiceSlot]   = useState<"primary" | "fallback">("primary")
-  const [provider,  setProvider]    = useState("arcian")
+  const [provider,  setProvider]    = useState("cartesia")
   const [search,    setSearch]      = useState("")
   const [gender,    setGender]      = useState<"All" | "M" | "F">("All")
   const [playing,   setPlaying]     = useState<string | null>(null)
@@ -3575,180 +3562,6 @@ function SettingsModal({
 }
 
 // Live call overlay
-function LiveCallOverlay({
-  onClose,
-  agentName,
-  voiceName
-}: {
-  onClose: () => void
-  agentName: string
-  voiceName: string
-}) {
-  const [status, setStatus] = useState<"connecting" | "connected" | "speaking" | "listening">("connecting")
-  const [transcript, setTranscript] = useState<typeof DEMO_CONVERSATION>([])
-  const [currentLatency, setCurrentLatency] = useState(0)
-  const [callDuration, setCallDuration] = useState(0)
-  const transcriptRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const connectTimer = setTimeout(() => setStatus("connected"), 1500)
-    const interval = setInterval(() => setCallDuration((d) => d + 1), 1000)
-
-    return () => {
-      clearTimeout(connectTimer)
-      clearInterval(interval)
-    }
-  }, [])
-
-  useEffect(() => {
-    if (status !== "connected") return
-
-    let msgIndex = 0
-    const addMessage = () => {
-      if (msgIndex >= DEMO_CONVERSATION.length) return
-
-      const msg = DEMO_CONVERSATION[msgIndex]
-
-      if (msg.role === "agent") {
-        setStatus("speaking")
-        if (msg.latency) setCurrentLatency(msg.latency)
-      } else {
-        setStatus("listening")
-      }
-
-      setTimeout(() => {
-        setTranscript((prev) => [...prev, msg])
-        msgIndex++
-        setTimeout(addMessage, msg.role === "agent" ? 2500 : 2000)
-      }, msg.role === "agent" ? 800 : 1500)
-    }
-
-    const startTimer = setTimeout(addMessage, 1000)
-    return () => clearTimeout(startTimer)
-  }, [status])
-
-  useEffect(() => {
-    if (transcriptRef.current) {
-      transcriptRef.current.scrollTop = transcriptRef.current.scrollHeight
-    }
-  }, [transcript])
-
-  const formatDuration = (seconds: number) => {
-    const mins = Math.floor(seconds / 60)
-    const secs = seconds % 60
-    return `${mins}:${secs.toString().padStart(2, "0")}`
-  }
-
-  return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-2xl bg-popover border border-border rounded-2xl overflow-hidden shadow-2xl">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-border flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-full bg-violet/20 border border-violet/30 flex items-center justify-center">
-              <Bot size={18} className="text-violet" />
-            </div>
-            <div>
-              <p className="text-sm font-semibold text-foreground">{agentName}</p>
-              <p className="text-xs text-muted-foreground">Voice: {voiceName}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4">
-            <div className="text-right">
-              <p className="text-xs text-muted-foreground">Duration</p>
-              <p className="text-sm font-mono text-foreground">{formatDuration(callDuration)}</p>
-            </div>
-            {currentLatency > 0 && (
-              <div className="text-right">
-                <p className="text-xs text-muted-foreground">Latency</p>
-                <p className="text-sm font-mono text-foreground">{currentLatency}ms</p>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Waveform + Status */}
-        <div className="px-6 py-8 flex flex-col items-center gap-4 border-b border-border bg-gradient-to-b from-violet/[0.03] to-transparent">
-          <div className="relative">
-            <div className={cn(
-              "w-24 h-24 rounded-full border-2 flex items-center justify-center transition-all duration-300",
-              status === "connecting" && "bg-white/5 border-white/20",
-              status === "connected" && "bg-violet/10 border-violet/30",
-              status === "speaking" && "bg-violet/20 border-violet ring-pulse",
-              status === "listening" && "bg-green-500/10 border-green-500/30"
-            )}>
-              {status === "connecting" ? (
-                <div className="w-6 h-6 border-2 border-white/20 border-t-violet rounded-full animate-spin" />
-              ) : status === "listening" ? (
-                <Mic size={32} className="text-green-400" />
-              ) : (
-                <Waveform active={status === "speaking"} />
-              )}
-            </div>
-          </div>
-          <p className={cn(
-            "text-sm font-medium transition-colors",
-            status === "connecting" && "text-muted-foreground",
-            status === "connected" && "text-foreground",
-            status === "speaking" && "text-violet",
-            status === "listening" && "text-green-400"
-          )}>
-            {status === "connecting" && "Connecting..."}
-            {status === "connected" && "Connected"}
-            {status === "speaking" && "Agent speaking..."}
-            {status === "listening" && "Listening to you..."}
-          </p>
-        </div>
-
-        {/* Transcript */}
-        <div
-          ref={transcriptRef}
-          className="h-64 overflow-y-auto px-6 py-4 space-y-4"
-        >
-          {transcript.length === 0 && status !== "connecting" && (
-            <p className="text-center text-sm text-muted-foreground py-8">
-              Conversation will appear here...
-            </p>
-          )}
-          {transcript.map((msg, i) => (
-            <div key={i} className="flex items-start gap-3">
-              <div className={cn(
-                "w-7 h-7 rounded-full flex items-center justify-center shrink-0",
-                msg.role === "agent" ? "bg-violet/20" : "bg-white/10"
-              )}>
-                {msg.role === "agent" ? (
-                  <Bot size={12} className="text-violet" />
-                ) : (
-                  <User size={12} className="text-muted-foreground" />
-                )}
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-xs text-muted-foreground mb-1">
-                  {msg.role === "agent" ? agentName : "You"}
-                  {msg.role === "agent" && msg.latency && (
-                    <span className="ml-2 text-[10px] text-muted-foreground/60">{msg.latency}ms</span>
-                  )}
-                </p>
-                <p className="text-sm text-foreground leading-relaxed">{msg.content}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Footer */}
-        <div className="px-6 py-4 border-t border-border flex items-center justify-center">
-          <button
-            onClick={onClose}
-            className="px-6 py-3 rounded-full bg-red-500/10 border border-red-500/30 text-red-400 text-sm font-medium hover:bg-red-500/20 transition-all flex items-center gap-2"
-          >
-            <PhoneOff size={16} />
-            End Call
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
 
 // Custom dropdown selector
 function Selector({
@@ -3957,6 +3770,8 @@ function WelcomeMessagePanel({
 function AgentEditorContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
+  const params = useParams()
+  const agentIdParam = params.id as string | undefined
   const templateSlug = searchParams.get("template") || "blank"
 
   const initialTemplate = TEMPLATES.find((t) => t.slug === templateSlug) || TEMPLATES[0]
@@ -3992,6 +3807,14 @@ function AgentEditorContent() {
   const [welcomeHumanAIText, setWelcomeHumanAIText] = useState("")
   const [welcomeHumanSetText, setWelcomeHumanSetText] = useState("")
 
+  // D. Mark form dirty whenever any welcome setting changes (skip initial mount)
+  const isFirstMount = useRef(true)
+  useEffect(() => {
+    if (isFirstMount.current) { isFirstMount.current = false; return }
+    setIsDirty(true)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [welcomeDirection, welcomeMessageType, welcomeAgentText, welcomeWaitDuration, welcomeHumanAIText, welcomeHumanSetText])
+
   // Load template
   useEffect(() => {
     const t = TEMPLATES.find((t) => t.slug === templateSlug) || TEMPLATES[0]
@@ -4014,7 +3837,98 @@ function AgentEditorContent() {
     }
   }, [showLLMDropdown, showVoiceDropdown, showLanguageDropdown, showSTTDropdown])
 
-  const agentId = `ag_${templateSlug.slice(0, 6)}xxx`
+  const agentId = agentIdParam || `ag_${templateSlug.slice(0, 6)}xxx`
+
+  const [isSaving, setIsSaving] = useState(false)
+  const [isDirty, setIsDirty] = useState(false)
+  const [uiState, setUiState] = useState<any>({})
+
+  // Fetch agent if edit mode
+  useEffect(() => {
+    if (agentIdParam) {
+      getAgentById(agentIdParam).then(data => {
+        setAgentName(data.name || "Untitled Agent")
+        
+        const config = data.config || {}
+        if (config.identity?.system_prompt) setPrompt(config.identity.system_prompt)
+        
+        const llmOpt = LLM_OPTIONS.find(l => l.id === config.llm?.model)
+        if (llmOpt) setSelectedLLM(llmOpt)
+        
+        const voiceOpt = VOICE_OPTIONS.find(v => v.id === config.tts?.voice_id)
+        if (voiceOpt) setSelectedVoice(voiceOpt)
+        
+        const langOpt = LANGUAGE_OPTIONS.find(l => l.id === config.identity?.language)
+        if (langOpt) setSelectedLanguage(langOpt)
+        
+        const sttOpt = STT_OPTIONS.find(s => s.id === config.stt?.model)
+        if (sttOpt) setSelectedSTT(sttOpt)
+        
+        if (config.configuration?.templateTabData) {
+          setTemplate({ ...initialTemplate, tabData: config.configuration.templateTabData })
+          setUiState(config.configuration.templateTabData)
+        }
+
+        // ── C. Re-hydrate Welcome Message settings ──────────────────────────
+        const welcome = config.configuration?.welcome
+        if (welcome) {
+          if (welcome.whoSpeaksFirst === "agent" || welcome.whoSpeaksFirst === "human") {
+            setWelcomeDirection(welcome.whoSpeaksFirst)
+          }
+          if (welcome.messageType === "ai" || welcome.messageType === "set") {
+            setWelcomeMessageType(welcome.messageType)
+          }
+          if (typeof welcome.agentText === "string") setWelcomeAgentText(welcome.agentText)
+          if (typeof welcome.waitDuration === "number") setWelcomeWaitDuration(welcome.waitDuration)
+          if (typeof welcome.humanAIText === "string") setWelcomeHumanAIText(welcome.humanAIText)
+          if (typeof welcome.humanSetText === "string") setWelcomeHumanSetText(welcome.humanSetText)
+        }
+
+        setIsDirty(false)
+      }).catch(err => {
+        toast.error("Failed to load agent")
+      })
+    }
+  }, [agentIdParam])
+
+  const handleSave = async () => {
+    setIsSaving(true)
+    try {
+      const payload = {
+        name: agentName,
+        identity: { name: agentName, system_prompt: prompt, language: selectedLanguage.id },
+        llm: { provider: selectedLLM.provider.toLowerCase(), model: selectedLLM.id },
+        stt: { provider: selectedSTT.provider.toLowerCase(), model: selectedSTT.id },
+        tts: { provider: CARTESIA_VOICES.some(v => v.id === selectedVoice.id) ? 'cartesia' : 'local', voice_id: selectedVoice.id },
+        // ── A. Include Welcome Message in configuration ───────────────────────
+        configuration: {
+          templateTabData: uiState,
+          welcome: {
+            whoSpeaksFirst: welcomeDirection,
+            messageType: welcomeMessageType,
+            agentText: welcomeAgentText,
+            waitDuration: welcomeWaitDuration,
+            humanAIText: welcomeHumanAIText,
+            humanSetText: welcomeHumanSetText,
+          },
+        },
+      }
+
+      if (agentIdParam) {
+        await updateAgent(agentIdParam, payload)
+        toast.success("Agent updated successfully!")
+      } else {
+        const res = await createAgent(payload)
+        toast.success("Agent created successfully!")
+        router.push(`/dashboard/agents/${res.id}/edit`)
+      }
+      setIsDirty(false)
+    } catch (err: any) {
+      toast.error(err.message || "Failed to save agent")
+    } finally {
+      setIsSaving(false)
+    }
+  }
 
   if (!template) return null
 
@@ -4024,6 +3938,7 @@ function AgentEditorContent() {
       {showLiveCall && (
         <LiveCallOverlay
           onClose={() => setShowLiveCall(false)}
+          agentId={agentId}
           agentName={agentName}
           voiceName={selectedVoice.name}
         />
@@ -4114,8 +4029,22 @@ function AgentEditorContent() {
             <button className="p-2 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition-colors">
               <MoreHorizontal size={16} />
             </button>
-            <button className="px-4 py-2 rounded-lg bg-violet text-white text-sm font-medium hover:bg-violet-light transition-colors">
-              Publish
+            <button
+              onClick={handleSave}
+              disabled={isSaving}
+              className="px-4 py-2 rounded-lg border border-border bg-muted text-foreground text-sm font-medium hover:bg-muted/70 transition-colors disabled:opacity-50"
+            >
+              Save Draft
+            </button>
+            <button
+              onClick={handleSave}
+              disabled={isSaving}
+              className={cn(
+                "px-4 py-2 rounded-lg text-white text-sm font-medium transition-colors disabled:opacity-50",
+                isDirty ? "bg-violet ring-2 ring-violet/40 hover:bg-violet-light" : "bg-violet hover:bg-violet-light"
+              )}
+            >
+              {isSaving ? "Saving..." : isDirty ? "Save *" : "Publish"}
             </button>
           </div>
         </div>
@@ -4314,6 +4243,7 @@ function AgentEditorContent() {
               onWelcomeHumanAITextChange={setWelcomeHumanAIText}
               welcomeHumanSetText={welcomeHumanSetText}
               onWelcomeHumanSetTextChange={setWelcomeHumanSetText}
+              onUiStateChange={setUiState}
             />
 
           </div>
