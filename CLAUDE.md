@@ -6,8 +6,8 @@ Arcian AI is a platform for building and managing AI voice agents.
 
 - `frontend/` — Next.js 15 App Router app (dashboard, agent builder, landing page).
 - `backend/` — Fastify (Node.js) — agent API, DB, LiveKit tokens, and JSON Schema validation.
-- Package manager: **`pnpm`** throughout. Do not use `npm` or `yarn`.
-- Do not reintroduce FastAPI, Python, or any non-Node backend.
+- `worker/` — Python (LiveKit Agents) — the real-time voice processing engine.
+- Package managers: **`pnpm`** (JS/TS) and **`uv`** (Python).
 
 ---
 
@@ -15,13 +15,14 @@ Arcian AI is a platform for building and managing AI voice agents.
 
 - Do not modify `frontend/` unless the task explicitly requires it.
 - Keep backend work inside `backend/src/`.
+- Keep worker work inside `worker/`.
 - Prefer small, surgical edits over broad rewrites.
 - Preserve existing JSON API response shapes.
-- Do not change the PostgreSQL schema without updating the relevant route validation (Fastify JSON Schema).
+- Do not change the PostgreSQL schema without updating the relevant route validation (Fastify JSON Schema) and worker DB utils.
 
 ---
 
-## Backend Conventions
+## Backend Conventions (Node.js)
 
 - **Entry point**: `backend/src/index.js`
   - Uses Node.js `cluster` to fork one worker per CPU core.
@@ -35,7 +36,25 @@ Arcian AI is a platform for building and managing AI voice agents.
 - Validate all request bodies with **Fastify JSON Schemas** (pre-compiled for maximum performance).
 - CORS origin is controlled by the `CORS_ORIGIN` env var (default `http://localhost:3000`).
 
-### PostgreSQL Schema (agents table)
+---
+
+## Worker Conventions (Python)
+
+- **Entry point**: `worker/main.py`
+  - Uses `livekit.agents.WorkerOptions` to define the entry point.
+  - Connects to LiveKit server and listens for room requests.
+- **Database**: `worker/db_utils.py`
+  - Uses `asyncpg` for asynchronous PostgreSQL access.
+  - Fetches agent configuration by ID during room entry.
+- **Dependencies**: Managed via `pyproject.toml` and `uv`.
+- **Plugins**:
+  - TTS: `livekit-plugins-cartesia` (using `sonic-3` model).
+  - STT: `livekit-plugins-deepgram`.
+  - Custom: `local-livekit-plugins` for specialized handlers.
+
+---
+
+## PostgreSQL Schema (agents table)
 
 The `agents` table stores a `config` JSONB column with the full agent configuration.
 The `config` object shape persisted from the frontend:
@@ -111,6 +130,10 @@ The `config` object shape persisted from the frontend:
 cd backend && pnpm install
 cd backend && pnpm dev        # starts on port 8000 (clustered)
 
+# Worker
+cd worker && uv sync
+cd worker && python main.py dev
+
 # Frontend
 cd frontend && pnpm install
 cd frontend && pnpm dev       # starts on port 3000
@@ -130,7 +153,29 @@ LIVEKIT_API_SECRET=...
 LIVEKIT_URL=wss://...
 ```
 
+### `worker/.env`
+```
+LIVEKIT_URL=wss://...
+LIVEKIT_API_KEY=...
+LIVEKIT_API_SECRET=...
+CARTESIA_API_KEY=...
+DEEPGRAM_API_KEY=...
+ANTHROPIC_API_KEY=...
+DATABASE_URL=postgres://...
+```
+
 ### `frontend/.env.local`
 ```
 NEXT_PUBLIC_API_URL=http://localhost:8000
 ```
+
+---
+
+## Troubleshooting
+
+- **Cartesia synthesis failure**: Ensure model is set to `sonic-3`. If WebSockets are unstable, the worker uses an `HttpCartesiaTTS` wrapper.
+- **Port 8000 already in use**: Kill existing processes before running `pnpm dev` in backend.
+
+---
+
+Copyright © 2026 Arcian AI. All rights reserved.

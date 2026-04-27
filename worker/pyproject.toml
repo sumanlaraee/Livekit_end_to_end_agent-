@@ -4,7 +4,6 @@ version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
     "asyncpg>=0.31.0",
-    "httpx>=0.28.1",
     "livekit-agents~=1.4",
     "livekit-plugins-cartesia>=1.5.6",
     "livekit-plugins-deepgram>=1.5.6",

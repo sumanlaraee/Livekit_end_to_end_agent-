@@ -23,6 +23,10 @@ from local_livekit_plugins import FasterWhisperSTT, PiperTTS
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
+# Load VAD at module level to avoid blocking the event loop during room join
+_vad = silero.VAD.load()
+
+
 
 # ─── Plugin Factories ─────────────────────────────────────────────────────────
 
@@ -176,7 +180,7 @@ async def entrypoint(ctx: JobContext):
         stt=stt,
         llm=llm,
         tts=tts,
-        vad=silero.VAD.load(),
+        vad=_vad,
         turn_handling={
             "interruption": {"enabled": False},
         },
@@ -195,7 +199,12 @@ async def entrypoint(ctx: JobContext):
     if who_speaks_first == "agent":
         msg_type = welcome.get("messageType", "set")
         if msg_type == "set":
-            fixed_text = welcome.get("agentText") or welcome.get("humanSetText")
+            # Prefer 'text', then 'agentText', then 'humanSetText' for compatibility
+            fixed_text = (
+                welcome.get("text") or 
+                welcome.get("agentText") or 
+                welcome.get("humanSetText")
+            )
             if fixed_text:
                 clean_text = _sanitize_for_tts(fixed_text)
                 logger.info(f"Saying welcome: {clean_text!r}")

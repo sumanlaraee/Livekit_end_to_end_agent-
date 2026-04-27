@@ -40,7 +40,7 @@ const AgentConfigSchema = {
       properties: {
         provider: { type: 'string', enum: ['cartesia', 'local', 'openai'], default: 'cartesia' },
         voice_id: { type: 'string', default: '' },
-        model: { type: 'string', default: 'sonic-2024-10-01' },
+        model: { type: 'string', default: 'sonic-3' },
         speed: { type: 'number', default: 1.0 }
       },
       additionalProperties: true,
