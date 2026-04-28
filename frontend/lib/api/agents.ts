@@ -45,13 +45,13 @@ export async function getAgentById(id: string) {
   return response.json();
 }
 
-export async function createAgent(config: AgentConfig) {
+export async function createAgent(payload: { id?: string; config: AgentConfig }) {
   const response = await fetch(`${API_URL}/agents`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ config }),
+    body: JSON.stringify(payload),
   });
   
   if (!response.ok) {

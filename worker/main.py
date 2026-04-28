@@ -2,6 +2,8 @@
 import os
 import re
 import time
+import asyncio
+import json
 from dotenv import load_dotenv
 load_dotenv(override=True)
 
@@ -136,22 +138,91 @@ def _build_llm(llm_cfg: dict):
     return openai.LLM(model=model, temperature=temperature)
 
 
+# ─── Custom Agent for Error Interception ──────────────────────────────────────
+
+class CreditAwareAgent(Agent):
+    def __init__(self, ctx: JobContext, **kwargs):
+        super().__init__(**kwargs)
+        self._ctx = ctx
+
+    async def llm_node(self, chat_ctx, tools, model_settings):
+        try:
+            async for chunk in super().llm_node(chat_ctx, tools, model_settings):
+                yield chunk
+        except Exception as e:
+            err_str = str(e)
+            if "402" in err_str or "credits" in err_str.lower():
+                logger.error("LLM out of credits — notifying room")
+                try:
+                    await self._ctx.room.local_participant.publish_data(
+                        json.dumps({
+                            "type": "agent_error",
+                            "code": "llm_out_of_credits",
+                            "message": "The AI model ran out of credits. Please update the LLM settings and reconnect."
+                        }).encode(),
+                        reliable=True,
+                    )
+                except Exception:
+                    pass
+            # Use a delayed disconnect so the error message has time to reach the frontend
+            async def delayed_disconnect():
+                await asyncio.sleep(1.0)
+                await self._ctx.room.disconnect()
+
+            asyncio.create_task(delayed_disconnect())
+            raise
+
+
 # ─── Entrypoint ───────────────────────────────────────────────────────────────
 
 async def entrypoint(ctx: JobContext):
-    # 1. Identify the agent — room name == agentId UUID (set by livekit.js)
-    agent_id = ctx.room.name
+    # 1. Identify the agent — room name == agentId-timestamp (unique for each session)
+    # Use rsplit because UUIDs contain hyphens
+    agent_id = ctx.room.name.rsplit("-", 1)[0]
     logger.info(f"Room joined: {agent_id} — fetching agent config…")
 
     # Required in livekit-agents v1.x before using the room
     await ctx.connect()
 
-    # 2. Fetch dynamic config from PostgreSQL
-    t0 = time.monotonic()
-    agent_data = await get_agent_data(agent_id)
-    logger.info(f"DB fetch took {time.monotonic() - t0:.2f}s")
+    # 2. Fetch dynamic config from PostgreSQL with retries
+    # Handles the case where the agent isn't saved yet (e.g. user opens UI before saving)
+    agent_data = None
+    max_attempts = 3
+    retry_delay = 1  # seconds
+
+    for attempt in range(1, max_attempts + 1):
+        t0 = time.monotonic()
+        try:
+            agent_data = await get_agent_data(agent_id)
+        except asyncio.CancelledError:
+            logger.info(f"Job cancelled during DB retry — subprocess shutting down")
+            return  # Clean exit
+        except Exception as e:
+            logger.error(f"Unexpected error in get_agent_data: {e}")
+            agent_data = None
+
+        logger.info(f"DB fetch attempt {attempt} took {time.monotonic() - t0:.2f}s")
+
+        if agent_data:
+            break
+
+        if attempt < max_attempts:
+            logger.warning(
+                f"Agent '{agent_id}' not found (attempt {attempt}/{max_attempts}). "
+                f"Retrying in {retry_delay}s"
+            )
+            try:
+                await asyncio.sleep(retry_delay)
+            except asyncio.CancelledError:
+                logger.info("Sleep cancelled — subprocess shutting down")
+                return  # Clean exit
+
     if not agent_data:
-        logger.error(f"Agent '{agent_id}' not found in database. Disconnecting.")
+        logger.error(
+            f"Agent '{agent_id}' not found after {max_attempts} attempts. "
+            "Make sure the agent is saved in the database. Disconnecting."
+        )
+        # Gracefully exit without crashing the worker
         return
 
     # 3. Extract language code (e.g. "en-US" → "en")
@@ -186,9 +257,16 @@ async def entrypoint(ctx: JobContext):
         },
     )
 
+    @ctx.room.on("participant_disconnected")
+    def on_participant_disconnected(participant):
+        # If no humans are left in the room, disconnect the agent to end the job
+        if not ctx.room.remote_participants:
+            logger.info("All participants left. Disconnecting agent to clean up job.")
+            asyncio.create_task(ctx.room.disconnect())
+
     await session.start(
         room=ctx.room,
-        agent=Agent(instructions=agent_data["prompt"]),
+        agent=CreditAwareAgent(ctx=ctx, instructions=agent_data["prompt"]),
         room_input_options=RoomInputOptions(),
     )
 

@@ -1,69 +1,33 @@
 import asyncio
 import asyncpg
-
 import os
 import json
+import logging
 import uuid as _uuid
 
-# NOTE: load_dotenv() is intentionally NOT called here.
-# main.py calls load_dotenv(override=True) before any imports take effect,
-# so DATABASE_URL is already available in os.environ by the time this module loads.
-
-_pool: asyncpg.Pool | None = None
-_pool_lock = asyncio.Lock()
-
-
-async def _get_pool() -> asyncpg.Pool:
-    """
-    Return the shared asyncpg connection pool, creating it on first call.
-    The pool is reused across all agent dispatches — no per-request connect/close.
-    """
-    global _pool
-    async with _pool_lock:
-        if _pool is None:
-            _pool = await asyncpg.create_pool(
-                dsn=os.getenv("DATABASE_URL"),
-                min_size=2,
-                max_size=10,
-                command_timeout=10,
-            )
-    return _pool
-
-
-async def close_pool() -> None:
-    """Gracefully close the pool on worker shutdown (optional but clean)."""
-    global _pool
-    if _pool is not None:
-        await _pool.close()
-        _pool = None
-
+logger = logging.getLogger(__name__)
 
 async def get_agent_data(agent_id: str) -> dict | None:
     """
     Fetch agent personality and pipeline config from PostgreSQL.
-
-    DB schema (single `config` JSONB column):
-      config.identity.name
-      config.identity.system_prompt
-      config.identity.language
-      config.llm.provider / .model / .temperature
-      config.stt.provider / .model
-      config.tts.provider / .voice_id / .model / .language
-      config.configuration.welcome.*   ← used by the worker for greeting logic
+    Uses a fresh connection per query to avoid pool/synchronization issues.
     """
-    # Validate UUID format — stale rooms may carry non-UUID names
     try:
         _uuid.UUID(agent_id)
     except (ValueError, AttributeError):
         return None
 
-    pool = await _get_pool()
-    async with pool.acquire() as conn:
+    conn = None
+    try:
+        conn = await asyncpg.connect(
+            dsn=os.getenv("DATABASE_URL"),
+            timeout=10,
+        )
         row = await conn.fetchrow(
-            # Cast to uuid so Postgres doesn't complain about a text literal
             "SELECT name, config FROM agents WHERE id = $1::uuid",
             agent_id,
         )
+        
         if not row:
             return None
 
@@ -87,3 +51,19 @@ async def get_agent_data(agent_id: str) -> dict | None:
             "tts":      tts_cfg,
             "welcome":  welcome,
         }
+
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        logger.error(f"DB error for agent '{agent_id}': {e}")
+        return None
+    finally:
+        if conn:
+            try:
+                await conn.close()
+            except Exception:
+                pass
+
+async def close_pool() -> None:
+    """No-op for backwards compatibility."""
+    pass

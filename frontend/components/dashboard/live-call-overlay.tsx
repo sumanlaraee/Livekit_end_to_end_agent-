@@ -6,8 +6,10 @@ import {
   LiveKitRoom,
   RoomAudioRenderer,
   useConnectionState,
+  useRoomContext,
 } from "@livekit/components-react"
-import { ConnectionState } from "livekit-client"
+import { ConnectionState, RoomEvent } from "livekit-client"
+import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 
 interface LiveCallOverlayProps {
@@ -129,6 +131,29 @@ function InCallUI({ agentName, voiceName, onClose }: { agentName: string; voiceN
   const [callDuration, setCallDuration] = useState(0)
   const [latency] = useState<number | null>(null)
   const transcriptRef = useRef<HTMLDivElement>(null)
+
+  const room = useRoomContext()
+
+  useEffect(() => {
+    const onDataReceived = (payload: Uint8Array) => {
+      const decoder = new TextDecoder()
+      const str = decoder.decode(payload)
+      try {
+        const msg = JSON.parse(str)
+        if (msg.type === "agent_error" && (msg.code === "agent_out_of_credits" || msg.code === "llm_out_of_credits")) {
+          toast.error(msg.message)
+          onClose()
+        }
+      } catch (e) {
+        // Not a JSON message or not for us
+      }
+    }
+
+    room.on(RoomEvent.DataReceived, onDataReceived)
+    return () => {
+      room.off(RoomEvent.DataReceived, onDataReceived)
+    }
+  }, [room, onClose])
 
   useEffect(() => {
     const interval = setInterval(() => setCallDuration(d => d + 1), 1000)

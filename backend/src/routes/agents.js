@@ -58,6 +58,7 @@ const AgentCreateSchema = {
     type: 'object',
     required: ['config'],
     properties: {
+      id: { type: 'string', format: 'uuid' },
       config: AgentConfigSchema
     }
   }
@@ -127,7 +128,7 @@ module.exports = async function agentsRoutes(fastify) {
   });
 
   fastify.post('/agents', { schema: AgentCreateSchema }, async (request, reply) => {
-    const agentId = randomUUID();
+    const agentId = request.body.id || randomUUID();
     const config = request.body.config;
 
     await pool.query(

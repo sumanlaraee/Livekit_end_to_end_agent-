@@ -23,7 +23,7 @@ module.exports = async function livekitRoutes(fastify) {
           throw new Error('LiveKit API key or secret not configured');
         }
 
-        const roomName = agentId;
+        const roomName = `${agentId}-${Date.now()}`;
         const identity = `user_${Math.random().toString(36).substring(7)}`;
 
         const token = new AccessToken(apiKey, apiSecret, {

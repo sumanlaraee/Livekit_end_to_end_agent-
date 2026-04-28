@@ -55,6 +55,7 @@ import { Switch } from "@/components/ui/switch"
 import dynamic from "next/dynamic"
 import { TEMPLATES, type Template, type TemplateTabData } from "@/components/dashboard/template-picker-modal"
 import { LiveCallOverlay } from "@/components/dashboard/live-call-overlay"
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 
 // Dynamically import SystemPromptEditor to avoid module resolution caching issues
 const SystemPromptEditor = dynamic(
@@ -3807,20 +3808,21 @@ function AgentEditorContent() {
   const [welcomeHumanAIText, setWelcomeHumanAIText] = useState("")
   const [welcomeHumanSetText, setWelcomeHumanSetText] = useState("")
 
-  // D. Mark form dirty whenever any welcome setting changes (skip initial mount)
   const isFirstMount = useRef(true)
-  useEffect(() => {
-    if (isFirstMount.current) { isFirstMount.current = false; return }
-    setIsDirty(true)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [welcomeDirection, welcomeMessageType, welcomeAgentText, welcomeWaitDuration, welcomeHumanAIText, welcomeHumanSetText])
+  const isInitialLoading = useRef(false)
+
 
   // Load template
   useEffect(() => {
+    isInitialLoading.current = true
     const t = TEMPLATES.find((t) => t.slug === templateSlug) || TEMPLATES[0]
     setTemplate(t)
     setAgentName(t.name)
     setPrompt(t.prompt)
+    setTimeout(() => {
+      isInitialLoading.current = false
+      setHasUnsavedChanges(false)
+    }, 100)
   }, [templateSlug])
 
   // Close dropdowns on outside click
@@ -3837,15 +3839,24 @@ function AgentEditorContent() {
     }
   }, [showLLMDropdown, showVoiceDropdown, showLanguageDropdown, showSTTDropdown])
 
-  const agentId = agentIdParam || `ag_${templateSlug.slice(0, 6)}xxx`
+  const [agentId, setAgentId] = useState(agentIdParam || "")
+
+  // Defer UUID generation to the client to avoid hydration mismatch
+  useEffect(() => {
+    if (!agentId) {
+      setAgentId(crypto.randomUUID())
+    }
+  }, [])
+
 
   const [isSaving, setIsSaving] = useState(false)
-  const [isDirty, setIsDirty] = useState(false)
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false)
   const [uiState, setUiState] = useState<any>({})
 
   // Fetch agent if edit mode
   useEffect(() => {
     if (agentIdParam) {
+      isInitialLoading.current = true
       getAgentById(agentIdParam).then(data => {
         setAgentName(data.name || "Untitled Agent")
         
@@ -3883,13 +3894,31 @@ function AgentEditorContent() {
           if (typeof welcome.humanAIText === "string") setWelcomeHumanAIText(welcome.humanAIText)
           if (typeof welcome.humanSetText === "string") setWelcomeHumanSetText(welcome.humanSetText)
         }
-
-        setIsDirty(false)
+        
+        // Use timeout to ensure all state updates are processed before enabling the dirty-watcher effect
+        setTimeout(() => {
+          isInitialLoading.current = false
+          setHasUnsavedChanges(false)
+        }, 100)
       }).catch(err => {
         toast.error("Failed to load agent")
       })
     }
   }, [agentIdParam])
+
+  // D. Mark form dirty whenever any config setting changes (skip initial mount & initial load)
+  useEffect(() => {
+    if (isFirstMount.current) { isFirstMount.current = false; return }
+    if (isInitialLoading.current) return
+    setHasUnsavedChanges(true)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    agentName, prompt, selectedLLM, selectedVoice, selectedLanguage, 
+    selectedSTT, uiState, welcomeDirection, welcomeMessageType, 
+    welcomeAgentText, welcomeWaitDuration, welcomeHumanAIText, 
+    welcomeHumanSetText, assignedNumber
+  ])
+
 
   const handleSave = async () => {
     setIsSaving(true)
@@ -3918,11 +3947,11 @@ function AgentEditorContent() {
         await updateAgent(agentIdParam, payload)
         toast.success("Agent updated successfully!")
       } else {
-        const res = await createAgent(payload)
+        const res = await createAgent({ id: agentId, config: payload })
         toast.success("Agent created successfully!")
         router.push(`/dashboard/agents/${res.id}/edit`)
       }
-      setIsDirty(false)
+      setHasUnsavedChanges(false)
     } catch (err: any) {
       toast.error(err.message || "Failed to save agent")
     } finally {
@@ -4041,17 +4070,17 @@ function AgentEditorContent() {
               disabled={isSaving}
               className={cn(
                 "px-4 py-2 rounded-lg text-white text-sm font-medium transition-colors disabled:opacity-50",
-                isDirty ? "bg-violet ring-2 ring-violet/40 hover:bg-violet-light" : "bg-violet hover:bg-violet-light"
+                hasUnsavedChanges ? "bg-violet ring-2 ring-violet/40 hover:bg-violet-light" : "bg-violet hover:bg-violet-light"
               )}
             >
-              {isSaving ? "Saving..." : isDirty ? "Save *" : "Publish"}
+              {isSaving ? "Saving..." : hasUnsavedChanges ? "Save *" : "Publish"}
             </button>
           </div>
         </div>
 
         {/* Metadata row */}
         <div className="px-4 pb-3 flex items-center gap-4 text-xs text-muted-foreground">
-          <span>Agent ID: {agentId}</span>
+          <span>Agent ID: {agentId || "Generating..."}</span>
           <span className="text-white/20">|</span>
           <span>LLM: {selectedLLM.name}</span>
           <span className="text-white/20">|</span>
@@ -4255,18 +4284,28 @@ function AgentEditorContent() {
             Quick Actions
           </h3>
           <div className="space-y-2">
-            <button
-              onClick={() => setShowLiveCall(true)}
-              className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-violet/10 border border-violet/20 hover:border-violet/40 hover:bg-violet/20 transition-all text-left group"
-            >
-              <div className="w-9 h-9 rounded-lg bg-violet/20 flex items-center justify-center">
-                <Play size={16} className="text-violet" />
-              </div>
-              <div>
-                <p className="text-sm font-medium text-foreground">Test Agent</p>
-                <p className="text-xs text-muted-foreground">Start a test call</p>
-              </div>
-            </button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  onClick={() => setShowLiveCall(true)}
+                  disabled={hasUnsavedChanges}
+                  className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-violet/10 border border-violet/20 hover:border-violet/40 hover:bg-violet/20 transition-all text-left group disabled:opacity-50 disabled:cursor-not-allowed disabled:saturate-50"
+                >
+                  <div className="w-9 h-9 rounded-lg bg-violet/20 flex items-center justify-center group-disabled:bg-muted/50 transition-colors">
+                    <Play size={16} className="text-violet" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-medium text-foreground">Test Agent</p>
+                    <p className="text-xs text-muted-foreground">Start a test call</p>
+                  </div>
+                </button>
+              </TooltipTrigger>
+              {hasUnsavedChanges && (
+                <TooltipContent side="right">
+                  Please save your configuration before testing.
+                </TooltipContent>
+              )}
+            </Tooltip>
 
             <button
               className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-muted/50 border border-border hover:border-border hover:bg-white/[0.05] transition-all text-left group"
@@ -4358,13 +4397,23 @@ function AgentEditorContent() {
 
       {/* Floating Test Agent button (visible on smaller screens / mobile) */}
       <div className="lg:hidden fixed bottom-6 right-6 z-30">
-        <button
-          onClick={() => setShowLiveCall(true)}
-          className="flex items-center gap-2 px-5 py-3 rounded-full bg-violet text-white font-medium shadow-lg shadow-violet/30 hover:bg-violet-light transition-all"
-        >
-          <Play size={16} />
-          Test Agent
-        </button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              onClick={() => setShowLiveCall(true)}
+              disabled={hasUnsavedChanges}
+              className="flex items-center gap-2 px-5 py-3 rounded-full bg-violet text-white font-medium shadow-lg shadow-violet/30 hover:bg-violet-light transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:saturate-50"
+            >
+              <Play size={16} />
+              Test Agent
+            </button>
+          </TooltipTrigger>
+          {hasUnsavedChanges && (
+            <TooltipContent side="top">
+              Please save your configuration before testing.
+            </TooltipContent>
+          )}
+        </Tooltip>
       </div>
 
       {/* Voice Picker Panel */}
