@@ -1,181 +1,187 @@
-# Claude Repo Guide
+# Arcian Project — Developer Reference
 
-## Project Overview
+## Architecture overview
 
-Arcian AI is a platform for building and managing AI voice agents.
+Three-process system: a Next.js frontend, a Fastify REST backend, and a Python LiveKit voice agent worker. All share a single PostgreSQL database.
 
-- `frontend/` — Next.js 15 App Router app (dashboard, agent builder, landing page).
-- `backend/` — Fastify (Node.js) — agent API, DB, LiveKit tokens, and JSON Schema validation.
-- `worker/` — Python (LiveKit Agents) — the real-time voice processing engine.
-- Package managers: **`pnpm`** (JS/TS) and **`uv`** (Python).
-
----
-
-## Important Boundaries
-
-- Do not modify `frontend/` unless the task explicitly requires it.
-- Keep backend work inside `backend/src/`.
-- Keep worker work inside `worker/`.
-- Prefer small, surgical edits over broad rewrites.
-- Preserve existing JSON API response shapes.
-- Do not change the PostgreSQL schema without updating the relevant route validation (Fastify JSON Schema) and worker DB utils.
-
----
-
-## Backend Conventions (Node.js)
-
-- **Entry point**: `backend/src/index.js`
-  - Uses Node.js `cluster` to fork one worker per CPU core.
-  - Workers restart automatically on crash.
-  - Backend listens on `PORT` (default `8000`).
-- **Database pool**: `backend/src/db/index.js`
-- **Routes**:
-  - `backend/src/routes/agents.js` — full CRUD for agents
-  - `backend/src/routes/livekit.js` — LiveKit token generation
-- Use PostgreSQL connection pooling via `pg`.
-- Validate all request bodies with **Fastify JSON Schemas** (pre-compiled for maximum performance).
-- CORS origin is controlled by the `CORS_ORIGIN` env var (default `http://localhost:3000`).
-
----
-
-## Worker Conventions (Python)
-
-- **Entry point**: `worker/main.py`
-  - Uses `livekit.agents.WorkerOptions` to define the entry point.
-  - Connects to LiveKit server and listens for room requests.
-- **Database**: `worker/db_utils.py`
-  - Uses `asyncpg` for asynchronous PostgreSQL access.
-  - Fetches agent configuration by ID during room entry.
-- **Dependencies**: Managed via `pyproject.toml` and `uv`.
-- **Plugins**:
-  - TTS: `livekit-plugins-cartesia` (using `sonic-3` model).
-  - STT: `livekit-plugins-deepgram`.
-  - Custom: `local-livekit-plugins` for specialized handlers.
-
----
-
-## PostgreSQL Schema (agents table)
-
-The `agents` table stores a `config` JSONB column with the full agent configuration.
-The `config` object shape persisted from the frontend:
-
-```json
-{
-  "identity": { "name": "...", "system_prompt": "...", "language": "en-US" },
-  "llm":      { "provider": "anthropic", "model": "claude-3.5-sonnet" },
-  "stt":      { "provider": "deepgram",  "model": "deepgram-nova-3" },
-  "tts":      { "provider": "elevenlabs","voice_id": "aria" },
-  "configuration": {
-    "templateTabData": { "role": "...", "company": "...", "industry": "...", ... },
-    "welcome": {
-      "whoSpeaksFirst": "agent" | "human",
-      "messageType":    "ai" | "set",
-      "agentText":      "...",
-      "waitDuration":   5,
-      "humanAIText":    "...",
-      "humanSetText":   "..."
-    }
-  }
-}
+```
+browser (Next.js)  ──HTTP──▶  backend (Fastify, Node 18+)  ──SQL──▶  PostgreSQL
+                                       │
+                               LiveKit signalling
+                                       │
+                              worker (Python 3.12+, livekit-agents 1.4.x)
 ```
 
 ---
 
-## API Endpoints
+## Directory map
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET`  | `/health` | Health check |
-| `GET`  | `/api/v1/agents` | List all agents |
-| `POST` | `/api/v1/agents` | Create agent |
-| `GET`  | `/api/v1/agents/:id` | Get agent by ID |
-| `PUT`  | `/api/v1/agents/:id` | Update agent |
-| `DELETE` | `/api/v1/agents/:id` | Delete agent |
-| `POST` | `/api/v1/livekit/token` | Generate LiveKit room token |
+```
+frontend/
+  app/dashboard/logs/page.tsx     Call logs table UI with transcript action
+  lib/api/agents.ts               Agent CRUD REST helpers
+  lib/api/logs.ts                 Call log + transcript fetch helpers
 
----
+backend/
+  src/index.js                    Fastify entrypoint; cluster, schema init
+  src/db/index.js                 pg.Pool export (DATABASE_URL required)
+  src/routes/agents.js            Agent CRUD (GET/POST/PUT/DELETE /api/v1/agents)
+  src/routes/callLogs.js          Call log + transcript API
+  src/routes/livekit.js           LiveKit room token generation
+  scripts/db.js                   One-off DB creation utility
+  scripts/check-livekit.js        LiveKit connectivity check
 
-## Frontend Conventions
-
-- **Framework**: Next.js 15 App Router, TypeScript, Tailwind CSS.
-- **Agent Builder**: `frontend/app/dashboard/agents/new/page.tsx` (5000+ lines, self-contained).
-  - `SystemPromptEditor` is dynamically imported from `./prompt-editor.tsx`.
-  - `handleSave` builds the full `config` payload and calls `createAgent` / `updateAgent` from `@/lib/api/agents`.
-  - `configuration.welcome` is saved and re-hydrated on load — all 6 welcome fields are persisted.
-- **API utility**: `frontend/lib/api/agents.ts` — thin wrappers for CRUD calls to the backend.
-- **Dashboard pages** (all under `frontend/app/dashboard/`):
-  - `agents/` — agent list
-  - `agents/new/` — agent builder (create/edit) with real-time Voice Testing overlay
-  - `agents/[id]/` — agent detail/edit via `agentIdParam`
-  - `LiveCallOverlay` — Custom component (`frontend/components/dashboard/live-call-overlay.tsx`) for real-time voice room connection, featuring a custom Web Audio API visualizer.
-  - `analytics/`, `contacts/`, `logs/`, `phone/`, `phone-numbers/`, `workflows/`, `integrations/`, `knowledge-base/`, `settings/`, `test-center/`, `agency/`, `actions/`
-
-### State Wiring Status
-
-| Feature | Status |
-|---|---|
-| Agent name, LLM, Voice, Language, STT | ✅ Saved & re-hydrated |
-| System prompt (raw + compiled from tabs) | ✅ Saved & re-hydrated |
-| Prompt editor tab data (Role, Personality, Conversation, Call Flow) | ✅ Saved via `onUiStateChange` → `templateTabData` |
-| Welcome Message (direction, type, text, wait duration) | ✅ Saved & re-hydrated (`configuration.welcome`) |
-| Dirty-state indicator ("Save *") | ✅ Shows when welcome fields change |
-| Agent CRUD wiring (create → redirect, update in-place) | ✅ Complete |
+worker/
+  main.py                         Agent entrypoint; builds STT/TTS/LLM pipeline
+  db_utils.py                     asyncpg helpers: get_agent_data, create_call_log, append_call_log_transcript
+  pyproject.toml                  uv project manifest (Python 3.12+)
+```
 
 ---
 
-## Useful Commands
+## Database schema
+
+### `agents`
+| column | type   | notes                        |
+|--------|--------|------------------------------|
+| id     | UUID   | PK                           |
+| name   | TEXT   |                              |
+| config | JSONB  | identity, llm, stt, tts, configuration |
+
+`config` shape:
+```json
+{
+  "identity":      { "name", "system_prompt", "language" },
+  "llm":           { "provider", "model", "temperature" },
+  "stt":           { "provider", "model" },
+  "tts":           { "provider", "model", "voice_id", "language" },
+  "configuration": { "welcome": { "whoSpeaksFirst", "messageType", "text" } }
+}
+```
+
+### `call_logs`
+| column      | type        | notes                              |
+|-------------|-------------|------------------------------------|
+| id          | UUID        | PK                                 |
+| agent_id    | UUID        | FK → agents.id                     |
+| room_name   | TEXT        | LiveKit room name (agentId-timestamp) |
+| caller      | TEXT        |                                    |
+| agent_name  | TEXT        |                                    |
+| direction   | TEXT        | Inbound \| Outbound                |
+| duration    | TEXT        | e.g. "2m 34s"                      |
+| outcome     | TEXT        | Lead \| Booked \| FAQ \| Transferred \| Missed \| Unknown |
+| sentiment   | TEXT        | Positive \| Neutral \| Negative    |
+| transcript  | TEXT        | Append-only; lines prefixed Human:/Agent: |
+| created_at  | TIMESTAMPTZ |                                    |
+| updated_at  | TIMESTAMPTZ |                                    |
+
+Schema is auto-created/migrated at backend startup via `ensureDatabaseSchema()`.
+
+---
+
+## Backend API
+
+All routes prefixed `/api/v1`.
+
+| Method | Path                             | Description                        |
+|--------|----------------------------------|------------------------------------|
+| GET    | /health                          | Liveness probe                     |
+| GET    | /agents                          | List agents (limit/offset)         |
+| POST   | /agents                          | Create agent                       |
+| GET    | /agents/:id                      | Get agent + config                 |
+| PUT    | /agents/:id                      | Update agent                       |
+| DELETE | /agents/:id                      | Delete agent                       |
+| GET    | /call-logs                       | List logs (limit/offset)           |
+| POST   | /call-logs                       | Create log (worker calls this)     |
+| PUT    | /call-logs/:id/transcript        | Append or replace transcript       |
+| GET    | /call-logs/:id/transcript        | Fetch transcript (JSON or `?download=true` for .txt) |
+| POST   | /livekit/token                   | Generate room token                |
+
+---
+
+## Transcript flow (end-to-end)
+
+1. **Worker starts** → `create_call_log()` inserts a `call_logs` row.
+2. **User speaks** → STT proxy (`_wrap_stt_with_transcript`) calls `append_call_log_transcript(id, "Human: …")`.
+3. **Agent replies** → `CreditAwareAgent.llm_node` accumulates streamed chunks, then calls `append_call_log_transcript(id, "Agent: …")` in `finally`.
+4. **Frontend** lists logs via `GET /api/v1/call-logs`. Rows with `transcript IS NOT NULL` have `hasTranscript: true`.
+5. **User clicks Transcript** → `window.open(GET /api/v1/call-logs/:id/transcript?download=true)` — browser downloads `transcript-<id>.txt`.
+
+---
+
+## Worker pipeline
+
+Supported providers per component:
+
+| Component | Providers              | Default       |
+|-----------|------------------------|---------------|
+| STT       | deepgram, openai, local (FasterWhisper) | deepgram |
+| TTS       | cartesia, deepgram, openai, local (Piper) | cartesia |
+| LLM       | openrouter, groq, openai | openrouter  |
+
+VAD is always Silero, loaded once at module level to avoid blocking room join.
+
+Room name format: `{agentId}-{timestamp}` — the worker parses `agentId` with `rsplit("-", 1)[0]`.
+
+---
+
+## Environment variables
+
+### Backend
+| Variable       | Required | Default            |
+|----------------|----------|--------------------|
+| DATABASE_URL   | yes      | —                  |
+| PORT           | no       | 8000               |
+| CORS_ORIGIN    | no       | http://localhost:3000 |
+| LIVEKIT_API_KEY    | yes  | —                  |
+| LIVEKIT_API_SECRET | yes  | —                  |
+| LIVEKIT_URL        | yes  | —                  |
+
+### Worker
+| Variable           | Required | Notes                     |
+|--------------------|----------|---------------------------|
+| DATABASE_URL       | yes      | same DB as backend        |
+| LIVEKIT_URL        | yes      |                           |
+| LIVEKIT_API_KEY    | yes      |                           |
+| LIVEKIT_API_SECRET | yes      |                           |
+| OPENROUTER_API_KEY | if used  |                           |
+| GROQ_API_KEY       | if used  |                           |
+| OPENAI_API_KEY     | if used  |                           |
+| DEEPGRAM_API_KEY   | if used  |                           |
+| CARTESIA_API_KEY   | if used  |                           |
+
+### Frontend
+| Variable              | Required | Default                     |
+|-----------------------|----------|-----------------------------|
+| NEXT_PUBLIC_API_URL   | yes      | http://localhost:8000/api/v1 |
+
+---
+
+## Running locally
 
 ```bash
 # Backend
 cd backend && pnpm install
-cd backend && pnpm dev        # starts on port 8000 (clustered)
-
-# Worker
-cd worker && uv sync
-cd worker && python main.py dev
+# create .env with DATABASE_URL, LIVEKIT_*, CORS_ORIGIN
+node src/index.js
 
 # Frontend
 cd frontend && pnpm install
-cd frontend && pnpm dev       # starts on port 3000
+# create .env.local with NEXT_PUBLIC_API_URL
+pnpm dev
+
+# Worker
+cd worker
+# install with uv: uv sync
+# create .env with DATABASE_URL, LIVEKIT_*, provider keys
+python main.py dev
 ```
 
 ---
 
-## Environment Variables
+## Known constraints
 
-### `backend/.env`
-```
-DATABASE_URL=postgres://...
-PORT=8000
-CORS_ORIGIN=http://localhost:3000
-LIVEKIT_API_KEY=...
-LIVEKIT_API_SECRET=...
-LIVEKIT_URL=wss://...
-```
-
-### `worker/.env`
-```
-LIVEKIT_URL=wss://...
-LIVEKIT_API_KEY=...
-LIVEKIT_API_SECRET=...
-CARTESIA_API_KEY=...
-DEEPGRAM_API_KEY=...
-ANTHROPIC_API_KEY=...
-DATABASE_URL=postgres://...
-```
-
-### `frontend/.env.local`
-```
-NEXT_PUBLIC_API_URL=http://localhost:8000
-```
-
----
-
-## Troubleshooting
-
-- **Cartesia synthesis failure**: Ensure model is set to `sonic-3`. If WebSockets are unstable, the worker uses an `HttpCartesiaTTS` wrapper.
-- **Port 8000 already in use**: Kill existing processes before running `pnpm dev` in backend.
-
----
-
-Copyright © 2026 Arcian AI. All rights reserved.
+- `backend/src/db/index.js` exports a `pg.Pool`; it was deleted in a prior commit and must exist for the server to start. It is now restored.
+- The worker uses `local_livekit_plugins` (flat package, git dependency in pyproject.toml) for offline STT/TTS.
+- Cartesia TTS: only `sonic-2` and `sonic-3` are valid — older models are auto-replaced with `sonic-3`.
+- `turn_handling.interruption.enabled` is set to `false` because Adaptive Interruption requires LiveKit Cloud credentials.

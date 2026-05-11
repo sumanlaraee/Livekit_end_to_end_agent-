@@ -64,6 +64,106 @@ async def get_agent_data(agent_id: str) -> dict | None:
             except Exception:
                 pass
 
+async def create_call_log(
+    agent_id: str,
+    room_name: str,
+    caller: str | None = None,
+    agent_name: str | None = None,
+    direction: str = 'Inbound',
+    duration: str = '0m 0s',
+    outcome: str = 'Unknown',
+    sentiment: str = 'Neutral',
+    transcript: str = '',
+) -> str:
+    call_id = str(_uuid.uuid4())
+    conn = None
+    try:
+        conn = await asyncpg.connect(dsn=os.getenv("DATABASE_URL"), timeout=10)
+        await conn.execute(
+            "INSERT INTO call_logs (id, agent_id, room_name, caller, agent_name, direction, duration, outcome, sentiment, transcript) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+            call_id,
+            agent_id,
+            room_name,
+            caller,
+            agent_name,
+            direction,
+            duration,
+            outcome,
+            sentiment,
+            transcript,
+        )
+        return call_id
+    except Exception as e:
+        logger.error(f"Failed to create call log for room '{room_name}': {e}")
+        return call_id
+    finally:
+        if conn:
+            try:
+                await conn.close()
+            except Exception:
+                pass
+
+async def append_call_log_transcript(call_log_id: str, transcript_segment: str) -> None:
+    if not transcript_segment or not transcript_segment.strip():
+        return
+
+    conn = None
+    try:
+        conn = await asyncpg.connect(dsn=os.getenv("DATABASE_URL"), timeout=10)
+        await conn.execute(
+            "UPDATE call_logs SET transcript = CASE WHEN transcript IS NULL OR transcript = '' THEN $1 ELSE transcript || E'\\n' || $1 END, updated_at = NOW() WHERE id = $2",
+            transcript_segment.strip(),
+            call_log_id,
+        )
+    except Exception as e:
+        logger.error(f"Failed to append transcript to call log '{call_log_id}': {e}")
+    finally:
+        if conn:
+            try:
+                await conn.close()
+            except Exception:
+                pass
+#  function to update sentiment field in database after analysis completes.
+async def update_call_log_sentiment(call_log_id: str, sentiment: str) -> None:
+    conn = None
+    try:
+        conn = await asyncpg.connect(dsn=os.getenv("DATABASE_URL"), timeout=10)
+        await conn.execute(
+            "UPDATE call_logs SET sentiment = $1, updated_at = NOW() WHERE id = $2",
+            sentiment,
+            call_log_id,
+        )
+        logger.info(f"Updated sentiment for call log '{call_log_id}': {sentiment}")
+    except Exception as e:
+        logger.error(f"Failed to update sentiment for call log '{call_log_id}': {e}")
+    finally:
+        if conn:
+            try:
+                await conn.close()
+            except Exception:
+                pass
+
+async def finalize_call_log(call_log_id: str, sentiment: str, outcome: str, duration: str) -> None:
+    conn = None
+    try:
+        conn = await asyncpg.connect(dsn=os.getenv("DATABASE_URL"), timeout=10)
+        await conn.execute(
+            "UPDATE call_logs SET sentiment = $1, outcome = $2, duration = $3, updated_at = NOW() WHERE id = $4",
+            sentiment,
+            outcome,
+            duration,
+            call_log_id,
+        )
+        logger.info(f"Finalized call log '{call_log_id}': sentiment={sentiment}, outcome={outcome}, duration={duration}")
+    except Exception as e:
+        logger.error(f"Failed to finalize call log '{call_log_id}': {e}")
+    finally:
+        if conn:
+            try:
+                await conn.close()
+            except Exception:
+                pass
+
 async def close_pool() -> None:
     """No-op for backwards compatibility."""
     pass

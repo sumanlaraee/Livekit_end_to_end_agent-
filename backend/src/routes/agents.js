@@ -1,6 +1,6 @@
 const { randomUUID } = require('crypto');
+// const { pool } = require('..');
 const { pool } = require('../db');
-
 const AgentConfigSchema = {
   type: 'object',
   required: ['name'],
@@ -19,8 +19,8 @@ const AgentConfigSchema = {
     llm: {
       type: 'object',
       properties: {
-        provider: { type: 'string', enum: ['openrouter', 'groq', 'openai'], default: 'openrouter' },
-        model: { type: 'string', default: 'google/gemini-2.5-flash' },
+        provider: { type: 'string', enum: ['openrouter', 'groq', 'openai'], default: 'groq' },
+        model: { type: 'string', default: 'llama-3.1-8b-instant' },
         temperature: { type: 'number', default: 0.7 }
       },
       additionalProperties: true,

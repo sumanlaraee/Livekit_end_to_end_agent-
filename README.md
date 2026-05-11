@@ -126,6 +126,10 @@ NEXT_PUBLIC_API_URL=http://localhost:8000
 | `GET` | `/api/v1/agents/:id` | Fetch agent by ID |
 | `PUT` | `/api/v1/agents/:id` | Update agent |
 | `DELETE` | `/api/v1/agents/:id` | Delete agent |
+| `GET` | `/api/v1/call-logs` | List call logs |
+| `POST` | `/api/v1/call-logs` | Create a call log entry |
+| `PUT` | `/api/v1/call-logs/:id/transcript` | Append or replace transcript |
+| `GET` | `/api/v1/call-logs/:id/transcript` | Fetch transcript text |
 | `POST` | `/api/v1/livekit/token` | Generate a LiveKit room token |
 
 ---

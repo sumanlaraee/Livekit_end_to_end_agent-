@@ -1,0 +1,7 @@
+api_key: API7kiYdbZ2XE54
+api_secret: UdwOf1l2Z6zlQebN0O9K4AWNvhR8ehCoSxQbTLlNZIVA
+ws_url: ws://178.128.228.142:7880
+health_port: 7788
+log_level: info
+redis:
+  address: host.docker.internal:6379

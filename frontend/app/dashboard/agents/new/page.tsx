@@ -4288,7 +4288,7 @@ function AgentEditorContent() {
               <TooltipTrigger asChild>
                 <button
                   onClick={() => setShowLiveCall(true)}
-                  disabled={hasUnsavedChanges}
+                  disabled={hasUnsavedChanges || !agentIdParam}
                   className="w-full flex items-center gap-3 px-4 py-3 rounded-xl bg-violet/10 border border-violet/20 hover:border-violet/40 hover:bg-violet/20 transition-all text-left group disabled:opacity-50 disabled:cursor-not-allowed disabled:saturate-50"
                 >
                   <div className="w-9 h-9 rounded-lg bg-violet/20 flex items-center justify-center group-disabled:bg-muted/50 transition-colors">
@@ -4300,9 +4300,9 @@ function AgentEditorContent() {
                   </div>
                 </button>
               </TooltipTrigger>
-              {hasUnsavedChanges && (
+              {(hasUnsavedChanges || !agentIdParam) && (
                 <TooltipContent side="right">
-                  Please save your configuration before testing.
+                  {!agentIdParam ? "Save the agent first before testing." : "Please save your configuration before testing."}
                 </TooltipContent>
               )}
             </Tooltip>
@@ -4401,16 +4401,16 @@ function AgentEditorContent() {
           <TooltipTrigger asChild>
             <button
               onClick={() => setShowLiveCall(true)}
-              disabled={hasUnsavedChanges}
+              disabled={hasUnsavedChanges || !agentIdParam}
               className="flex items-center gap-2 px-5 py-3 rounded-full bg-violet text-white font-medium shadow-lg shadow-violet/30 hover:bg-violet-light transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:saturate-50"
             >
               <Play size={16} />
               Test Agent
             </button>
           </TooltipTrigger>
-          {hasUnsavedChanges && (
+          {(hasUnsavedChanges || !agentIdParam) && (
             <TooltipContent side="top">
-              Please save your configuration before testing.
+              {!agentIdParam ? "Save the agent first before testing." : "Please save your configuration before testing."}
             </TooltipContent>
           )}
         </Tooltip>

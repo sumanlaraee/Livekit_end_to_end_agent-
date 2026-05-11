@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(mkdir -p \"E:\\\\Arcian-ai\\\\recordings\")",
+      "Bash(echo \"\")"
+    ]
+  }
+}

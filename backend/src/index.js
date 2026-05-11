@@ -7,8 +7,29 @@ const dotenv = require('dotenv');
 dotenv.config();
 
 const agentsRoutes = require('./routes/agents');
+const callLogsRoutes = require('./routes/callLogs');
 const livekitRoutes = require('./routes/livekit');
 const { pool } = require('./db');
+
+async function ensureDatabaseSchema() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS call_logs (
+      id UUID PRIMARY KEY,
+      agent_id UUID,
+      room_name TEXT NOT NULL,
+      caller TEXT,
+      agent_name TEXT,
+      direction TEXT,
+      duration TEXT,
+      outcome TEXT,
+      sentiment TEXT,
+      transcript TEXT,
+      created_at TIMESTAMPTZ DEFAULT NOW(),
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    )
+  `);
+  await pool.query(`ALTER TABLE call_logs ADD COLUMN IF NOT EXISTS transcript TEXT`);
+}
 
 if (cluster.isPrimary) {
   const numCPUs = os.cpus().length;
@@ -33,6 +54,7 @@ if (cluster.isPrimary) {
   fastify.get('/health', async () => ({ status: 'ok' }));
 
   fastify.register(agentsRoutes, { prefix: '/api/v1' });
+  fastify.register(callLogsRoutes, { prefix: '/api/v1' });
   fastify.register(livekitRoutes, { prefix: '/api/v1' });
 
   fastify.setNotFoundHandler((request, reply) => {
@@ -55,6 +77,7 @@ if (cluster.isPrimary) {
 
   const start = async () => {
     try {
+      await ensureDatabaseSchema();
       const port = Number(process.env.PORT) || 8000;
       await fastify.listen({ port, host: '0.0.0.0' });
       console.log(`Worker ${process.pid} started on port ${port}`);
